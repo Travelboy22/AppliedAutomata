@@ -6,7 +6,7 @@ license="MIT"
 modId="appliedautomata"
 version="${mod_version}"
 displayName="Applied Automata"
-authors="travelboy"
+authors="Travelboy22"
 description='''An Applied Energistics 2 addon: a Drone Station that builds Litematica schematics with drones, pulling materials from your ME network.'''
 
 [[dependencies.appliedautomata]]

@@ -2,7 +2,7 @@
 
 An Applied Energistics 2 addon: a Drone Station that builds Litematica schematics with flying drones, taking the materials from your ME network.
 
-This repository is the **Minecraft 1.21.1 / NeoForge** version. The Forge 1.20.1 version lives in its own repository (`applied-automata-forge-1.20.1`).
+This is the **Minecraft 1.21.1 / NeoForge** version, on the `1.21.1` branch. The Forge 1.20.1 version is on the [`1.20.1` branch](../../tree/1.20.1).
 
 ## Features
 
