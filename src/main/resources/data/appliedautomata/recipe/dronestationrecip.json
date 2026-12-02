@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "aba",
+    "cde",
+    "aaa"
+  ],
+  "key": {
+    "a": { "item": "minecraft:deepslate" },
+    "b": { "item": "ae2:energy_cell" },
+    "c": { "item": "ae2:formation_core" },
+    "d": { "item": "ae2:controller" },
+    "e": { "item": "ae2:annihilation_core" }
+  },
+  "result": {
+    "id": "appliedautomata:drone_station",
+    "count": 1
+  }
+}

@@ -1,0 +1,207 @@
+package net.mcreator.appliedautomata.security;
+
+import appeng.api.AECapabilities;
+import appeng.api.networking.IInWorldGridNodeHost;
+import com.mojang.authlib.GameProfile;
+import net.mcreator.appliedautomata.block.entity.DroneStationBlockEntity;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import org.jetbrains.annotations.Nullable;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.GameMasterBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.neoforged.neoforge.common.CommonHooks;
+import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.common.util.FakePlayerFactory;
+
+import java.util.UUID;
+
+/**
+ * Central place for every multiplayer safety limit and permission check.
+ * All checks run on the server; nothing a client sends is trusted.
+ */
+public final class DroneSecurity {
+
+    private DroneSecurity() {}
+
+    // ---------------------------------------------------------------- payload caps
+
+    /** Largest .litematic file (compressed bytes) a client may upload. */
+    public static final int MAX_BLUEPRINT_BYTES = 2 * 1024 * 1024;
+    /** Largest amount of memory the decompressed NBT may account for while parsing. */
+    public static final long MAX_BLUEPRINT_NBT_BYTES = 64L * 1024 * 1024;
+    /** Largest blueprint size per axis. */
+    public static final int MAX_BLUEPRINT_DIMENSION = 256;
+    /**
+     * Largest blueprint volume (x*y*z): 8M cells, e.g. 256 x 128 x 256. The schematic is stored as a dense grid of
+     * 2 bytes per cell (16 MB at this size) and the build works through it a slice at a time, so this is safe.
+     */
+    public static final long MAX_BLUEPRINT_VOLUME = 8L * 1024 * 1024;
+    /** Largest palette a blueprint may declare. */
+    public static final int MAX_PALETTE_SIZE = 16384;
+
+    // ---------------------------------------------------------------- schematic transfer
+
+    /**
+     * Uploads travel in pieces this size: under vanilla's 32 KB limit for client-to-server messages, so it works
+     * whether or not the connection splits big packets for us.
+     */
+    public static final int UPLOAD_CHUNK_BYTES = 30_000;
+    /**
+     * Downloads (server to client) travel in pieces this size. Schematics are already compressed, so a whole
+     * 2 MB file in one packet could overflow the ~2 MB wire limit even after network compression.
+     */
+    public static final int DOWNLOAD_CHUNK_BYTES = 256 * 1024;
+    /** An upload that stops arriving for this long is dropped. */
+    public static final int UPLOAD_TIMEOUT_TICKS = 20 * 30;
+    /**
+     * After an upload, the station waits at least {@link #UPLOAD_COOLDOWN_TICKS}, or one tick per this many bytes
+     * if longer (2 MB = ~13 s), since every accepted upload is sent to every player nearby.
+     */
+    public static final int UPLOAD_COOLDOWN_BYTES_PER_TICK = 8192;
+
+    // ---------------------------------------------------------------- coordinate clamps
+
+    /** How far (per axis) a blueprint may be offset from its station. */
+    public static final int MAX_OFFSET_HORIZONTAL = 64;
+    public static final int MAX_OFFSET_VERTICAL = 64;
+    /** Max distance (blocks) between a player and a station for any packet-driven action. */
+    public static final double MAX_INTERACT_DISTANCE = 64.0;
+    /** Max distance (blocks) between a wand user and the station it controls. */
+    public static final double MAX_WAND_DISTANCE = 128.0;
+    /** Minimum ticks between schematic uploads to the same station. */
+    public static final int UPLOAD_COOLDOWN_TICKS = 20;
+
+    public static BlockPos clampOffset(BlockPos offset) {
+        return new BlockPos(
+            clamp(offset.getX(), MAX_OFFSET_HORIZONTAL),
+            clamp(offset.getY(), MAX_OFFSET_VERTICAL),
+            clamp(offset.getZ(), MAX_OFFSET_HORIZONTAL));
+    }
+
+    private static int clamp(int value, int max) {
+        return Math.max(-max, Math.min(max, value));
+    }
+
+    // ---------------------------------------------------------------- player checks
+
+    /**
+     * Whether a player may operate a station from a network packet: station chunk loaded, player close,
+     * not a spectator / adventure-mode player, and allowed to interact there (spawn protection etc.).
+     */
+    public static boolean canUseStation(ServerPlayer player, BlockPos stationPos) {
+        Level level = player.level();
+        if (!level.isLoaded(stationPos)) return false;
+        if (player.isSpectator() || !player.getAbilities().mayBuild) return false;
+        if (player.distanceToSqr(stationPos.getX() + 0.5, stationPos.getY() + 0.5, stationPos.getZ() + 0.5)
+                > MAX_INTERACT_DISTANCE * MAX_INTERACT_DISTANCE) return false;
+        return level.mayInteract(player, stationPos);
+    }
+
+    /**
+     * The single gate every station packet goes through: reach/interaction checks, then station access.
+     * Returns the station if the player may operate it, otherwise null (with a message when access is denied).
+     */
+    @Nullable
+    public static DroneStationBlockEntity authorize(ServerPlayer player, BlockPos stationPos) {
+        return authorize(player, stationPos, false);
+    }
+
+    /** @param quiet don't tell the player why (for automatic requests like the GUI's periodic refresh) */
+    @Nullable
+    public static DroneStationBlockEntity authorize(ServerPlayer player, BlockPos stationPos, boolean quiet) {
+        if (!canUseStation(player, stationPos)) return null;
+        if (!(player.level().getBlockEntity(stationPos) instanceof DroneStationBlockEntity station)) return null;
+        // Must have legitimately clicked the station (claim mods had their say on that click).
+        if (!StationSessions.has(player, stationPos)) {
+            if (!quiet) player.sendSystemMessage(Component.literal("You can't use this Drone Station here.").withStyle(ChatFormatting.RED));
+            return null;
+        }
+        if (!StationAccess.canUse(player, station)) {
+            if (quiet) return null;
+            player.sendSystemMessage(Component.literal("This Drone Station belongs to " + station.getStationOwnerName()
+                + " (" + station.getAccessMode().displayName().toLowerCase() + ").").withStyle(ChatFormatting.RED));
+            return null;
+        }
+        return station;
+    }
+
+    // ---------------------------------------------------------------- fake player
+
+    /**
+     * A fake player carrying the real UUID of whoever started the build, so claim/protection mods
+     * (FTB Chunks, Open Parties and Claims, WorldGuard-style plugins...) judge every drone action as that player.
+     */
+    public static FakePlayer builderFor(ServerLevel level, UUID ownerId, String ownerName) {
+        String name = ownerName == null || ownerName.isEmpty() ? "[Drone]" : ownerName;
+        if (name.length() > 16) name = name.substring(0, 16);
+        return FakePlayerFactory.get(level, new GameProfile(ownerId, name));
+    }
+
+    /** Vanilla + mod checks for breaking: spawn protection, adventure rules, and the break event claim mods cancel. */
+    public static boolean mayBreak(ServerLevel level, FakePlayer builder, BlockPos pos, BlockState state) {
+        if (!isInsideWorld(level, pos)) return false;
+        if (isUnbreakable(level, pos, state)) return false;
+        return !CommonHooks.fireBlockBreak(level, GameType.SURVIVAL, builder, pos, state).isCanceled();
+    }
+
+    /** Checks that don't need the block placed yet (the placement event itself is fired after placing). */
+    public static boolean mayAttemptPlace(ServerLevel level, FakePlayer builder, BlockPos pos) {
+        if (!isInsideWorld(level, pos)) return false;
+        if (builder.blockActionRestricted(level, pos, GameType.SURVIVAL)) return false;
+        // Never overwrite something a player couldn't break (bedrock, end portal frames, ...).
+        BlockState existing = level.getBlockState(pos);
+        return existing.isAir() || existing.canBeReplaced() || !isUnbreakable(level, pos, existing);
+    }
+
+    public static boolean isInsideWorld(ServerLevel level, BlockPos pos) {
+        return !level.isOutsideBuildHeight(pos.getY()) && level.getWorldBorder().isWithinBounds(pos) && level.isLoaded(pos);
+    }
+
+    /** Bedrock, barriers, end portal frames, command blocks... anything a survival player can't break. */
+    public static boolean isUnbreakable(Level level, BlockPos pos, BlockState state) {
+        return state.getDestroySpeed(level, pos) < 0 || state.getBlock() instanceof GameMasterBlock;
+    }
+
+    /** Part of an ME network (cables, drives, interfaces... from AE2 or any add-on): drones never break these. */
+    public static boolean isNetworkBlock(Level level, BlockPos pos, BlockState state) {
+        if (!state.hasBlockEntity()) return false;
+        BlockEntity blockEntity = level.getBlockEntity(pos);
+        if (blockEntity instanceof IInWorldGridNodeHost) return true;
+        try {
+            return level.getCapability(AECapabilities.IN_WORLD_GRID_NODE_HOST, pos, state, blockEntity, null) != null;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Blocks drones leave alone no matter what "Blocks in the way" says: unbreakable blocks and ME network blocks.
+     * A spot holding one is skipped (never cleared, never built over).
+     */
+    public static boolean isProtectedBlock(Level level, BlockPos pos, BlockState state) {
+        return !state.isAir() && (isUnbreakable(level, pos, state) || isNetworkBlock(level, pos, state));
+    }
+
+    // ---------------------------------------------------------------- blueprint content
+
+    /**
+     * Blocks a schematic may never place: admin-only blocks (command/structure/jigsaw blocks),
+     * unbreakable blocks (bedrock, barrier, end portal...), and spawners.
+     */
+    public static boolean isForbiddenInBlueprint(BlockState state) {
+        Block block = state.getBlock();
+        if (block instanceof GameMasterBlock) return true;
+        if (block.defaultDestroyTime() < 0) return true;
+        // A station placed by drones would have no owner: stations are only ever placed by players.
+        if (block instanceof net.mcreator.appliedautomata.block.DroneStationBlock) return true;
+        return block == Blocks.SPAWNER || block == Blocks.TRIAL_SPAWNER;
+    }
+}

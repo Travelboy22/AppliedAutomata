@@ -1,0 +1,31 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+
+[[mods]]
+modId="appliedautomata"
+version="${mod_version}"
+displayName="Applied Automata"
+authors="travelboy"
+description='''An Applied Energistics 2 addon: a Drone Station that builds Litematica schematics with drones, pulling materials from your ME network.'''
+
+[[dependencies.appliedautomata]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.0,)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.appliedautomata]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.appliedautomata]]
+modId="ae2"
+type="required"
+versionRange="[19.2.0,)"
+ordering="AFTER"
+side="BOTH"

@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " ab",
+    " ca",
+    "c  "
+  ],
+  "key": {
+    "a": { "item": "minecraft:diamond" },
+    "b": { "item": "ae2:fluix_block" },
+    "c": { "item": "minecraft:stick" }
+  },
+  "result": {
+    "id": "appliedautomata:architects_wand",
+    "count": 1
+  }
+}
