@@ -1,0 +1,12 @@
+{
+  "parent": "appliedautomata:custom/drone_station",
+  "render_type": "minecraft:cutout",
+  "textures": {
+    "all": "appliedautomata:block/transparent",
+    "particle": "appliedautomata:block/transparent",
+    "side": "appliedautomata:block/drone_station_side",
+    "top": "appliedautomata:block/drone_station_top",
+    "interior": "appliedautomata:block/drone_station_interior",
+    "frame": "appliedautomata:block/drone_station_front_frame"
+  }
+}

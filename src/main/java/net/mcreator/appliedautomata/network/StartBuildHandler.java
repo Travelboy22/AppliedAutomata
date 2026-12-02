@@ -1,0 +1,40 @@
+package net.mcreator.appliedautomata.network;
+
+import net.mcreator.appliedautomata.block.entity.DroneStationBlockEntity;
+import net.mcreator.appliedautomata.security.DroneSecurity;
+import net.mcreator.appliedautomata.security.StationAccess;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraftforge.network.NetworkEvent;
+
+import java.util.function.Supplier;
+
+public class StartBuildHandler {
+    public static void handle(final StartBuildPacket packet, final Supplier<NetworkEvent.Context> context) {
+        ServerPlayer player = context.get().getSender();
+        if (player == null) return;
+        DroneStationBlockEntity station = DroneSecurity.authorize(player, packet.stationPos());
+        if (station == null) return;
+
+        boolean resuming = station.isPaused();
+        // A resumed build keeps its own mode, so resuming an OP override build needs the same permission.
+        boolean override = resuming ? station.isCreativeBuild() : packet.opOverride();
+
+        if (station.isBuilding) {
+            player.sendSystemMessage(Component.literal("This station is already building.").withStyle(ChatFormatting.RED));
+        } else if (!station.hasBlueprint()) {
+            player.sendSystemMessage(Component.literal("No schematic loaded!").withStyle(ChatFormatting.RED));
+        } else if (override && !StationAccess.mayOverride(player)) {
+            player.sendSystemMessage(Component.literal(resuming
+                    ? "This is an OP override build: only operators and players in creative mode can resume it."
+                    : "OP override is only for operators and players in creative mode.")
+                .withStyle(ChatFormatting.RED));
+        } else {
+            // The drones act as this player for the whole build (claims/protection apply to them).
+            // The station surveys the area first and reports back (deployed / resumed / what's in the way) when done.
+            // If the station let go of its parsed schematic while idle, it reads it again and starts right after.
+            station.requestBuild(player, packet.obstacles(), override);
+        }
+    }
+}
