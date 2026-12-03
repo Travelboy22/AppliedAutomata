@@ -40,7 +40,7 @@ legacyForge {
 
     runs {
         client { client() }
-        server { server(); programArgument '--nogui' }
+        server { server(); programArgument '--nogui'; gameDirectory = project.file('run-server') }
         gameTestServer {
             type = 'gameTestServer'
             sourceSet = sourceSets.gametest
