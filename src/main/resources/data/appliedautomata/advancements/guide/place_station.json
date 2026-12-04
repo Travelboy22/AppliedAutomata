@@ -1,0 +1,42 @@
+{
+  "display": {
+    "icon": {
+      "item": "appliedautomata:drone_station"
+    },
+    "title": {
+      "text": "Ground Control"
+    },
+    "description": {
+      "text": "Place a Drone Station"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": false
+  },
+  "criteria": {
+    "c0": {
+      "trigger": "minecraft:placed_block",
+      "conditions": {
+        "location": [
+          {
+            "condition": "minecraft:location_check",
+            "predicate": {
+              "block": {
+                "blocks": [
+                  "appliedautomata:drone_station"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "c0"
+    ]
+  ],
+  "parent": "appliedautomata:guide/root"
+}

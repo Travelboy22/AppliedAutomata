@@ -1,0 +1,21 @@
+{
+  "name": "The Drone Station",
+  "icon": "appliedautomata:drone_station",
+  "category": "appliedautomata:basics",
+  "sortnum": 0,
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "The $(item)Drone Station$() builds Litematica schematics for you. Connect it to your ME network, pick a schematic, and a swarm of drones flies out and places every block, taking materials straight from storage.$(br2)Whoever places a station owns it."
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "appliedautomata:dronestationrecip"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Connect the station with a normal ME cable. It uses one channel.$(br2)It draws a little power while connected, plus a little more for each drone in the air. Anything the drones remove goes back into your network."
+    }
+  ],
+  "priority": true
+}

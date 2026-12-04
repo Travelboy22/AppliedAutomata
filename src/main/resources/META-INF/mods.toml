@@ -29,3 +29,10 @@ description='''An Applied Energistics 2 addon: a Drone Station that builds Litem
     versionRange="[15.0.0,)"
     ordering="AFTER"
     side="BOTH"
+
+[[dependencies.appliedautomata]]
+    modId="patchouli"
+    mandatory=true
+    versionRange="[1.20.1-80,)"
+    ordering="NONE"
+    side="BOTH"

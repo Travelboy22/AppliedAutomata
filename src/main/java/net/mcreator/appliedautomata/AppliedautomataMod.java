@@ -25,6 +25,7 @@ public class AppliedautomataMod {
 		AppliedautomataModBlocks.REGISTRY.register(modEventBus);
 		AppliedautomataModBlockEntities.REGISTRY.register(modEventBus);
 		AppliedautomataModItems.REGISTRY.register(modEventBus);
+		net.mcreator.appliedautomata.guide.GuideBookRecipe.register(modEventBus);
 		AppliedautomataModTabs.REGISTRY.register(modEventBus);
 	}
 }

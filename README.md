@@ -17,7 +17,7 @@ This is the **Minecraft 1.20.1 / Forge** version, on the `1.20.1` branch. The Ne
 ## Requirements
 
 - Minecraft 1.20.1 with Forge 47.x
-- Requires: [Applied Energistics 2](https://modrinth.com/mod/ae2) 15.4+ (and its GuideME dependency)
+- Requires: [Applied Energistics 2](https://modrinth.com/mod/ae2) 15.4+ (and its GuideME dependency), [Patchouli](https://modrinth.com/mod/patchouli) (for the in-game guide book)
 
 ## Building
 
@@ -34,3 +34,7 @@ The mod jar is written to `build/libs/`. `./gradlew runClient` starts a developm
 ## License
 
 [MIT](LICENSE) © 2026 Travelboy22
+
+## Guide book
+
+Craft a Book together with any item from this mod to get the *Drone Station Manual*, a Patchouli guide. The mod item stays in the crafting grid. Change the recipe with the item tag `appliedautomata:guide_catalysts`.
