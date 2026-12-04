@@ -1,5 +1,6 @@
 {
   "item_group.appliedautomata.applied_automatica": "Applied Automata",
   "item.appliedautomata.drone_station": "Drone Station",
-  "item.appliedautomata.architects_wand": "Architect's Wand"
+  "item.appliedautomata.architects_wand": "Architect's Wand",
+  "block.appliedautomata.drone_station": "Drone Station"
 }

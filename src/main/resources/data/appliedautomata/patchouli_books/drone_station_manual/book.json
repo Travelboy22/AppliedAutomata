@@ -1,0 +1,11 @@
+{
+  "name": "Drone Station Manual",
+  "landing_text": "This manual covers the $(item)Drone Station$(), a machine that builds Litematica schematics for you with a swarm of drones, taking every block from your ME network.$(br2)Start with $(l:appliedautomata:basics/drone_station)The Drone Station$(/l). More chapters open up as you use it.",
+  "use_resource_pack": true,
+  "creative_tab": "appliedautomata:applied_automatica",
+  "book_texture": "patchouli:textures/gui/book_blue.png",
+  "model": "patchouli:book_blue",
+  "show_progress": true,
+  "show_toasts": true,
+  "subtitle": "Applied Automata"
+}

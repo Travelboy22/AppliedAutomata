@@ -29,3 +29,10 @@ type="required"
 versionRange="[19.2.0,)"
 ordering="AFTER"
 side="BOTH"
+
+[[dependencies.appliedautomata]]
+modId="patchouli"
+type="required"
+versionRange="[1.21.1-90,)"
+ordering="NONE"
+side="BOTH"

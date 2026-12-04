@@ -1,0 +1,13 @@
+{
+  "name": "Loading a Schematic",
+  "icon": "minecraft:paper",
+  "category": "appliedautomata:building",
+  "sortnum": 0,
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "Right-click the station to open it. The $(item)Schematics$() tab lists every .litematic file in your schematics folder. Click one to load it.$(br2)You don't need Litematica installed. You only need it if you want to make or edit schematics yourself."
+    }
+  ],
+  "advancement": "appliedautomata:guide/place_station"
+}

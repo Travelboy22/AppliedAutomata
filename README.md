@@ -17,7 +17,7 @@ This is the **Minecraft 1.21.1 / NeoForge** version, on the `1.21.1` branch. The
 ## Requirements
 
 - Minecraft 1.21.1 with NeoForge 21.1
-- Requires: [Applied Energistics 2](https://modrinth.com/mod/ae2) 19.2+ (and its GuideME dependency)
+- Requires: [Applied Energistics 2](https://modrinth.com/mod/ae2) 19.2+ (and its GuideME dependency), [Patchouli](https://modrinth.com/mod/patchouli) (for the in-game guide book)
 
 ## Building
 
@@ -34,3 +34,7 @@ The mod jar is written to `build/libs/`. `./gradlew runClient` starts a developm
 ## License
 
 [MIT](LICENSE) © 2026 Travelboy22
+
+## Guide book
+
+Craft a Book together with any item from this mod to get the *Drone Station Manual*, a Patchouli guide. The mod item stays in the crafting grid. Change the recipe with the item tag `appliedautomata:guide_catalysts`.
