@@ -10,7 +10,7 @@
     },
     {
       "type": "patchouli:text",
-      "text": "Missing something you don't want to wait for? Press $(item)Skip$() on that row. The drones use what you have and leave out the rest. Run the build again later and it fills in only the gaps."
+      "text": "Missing something you don't want to wait for? Press $(item)Skip$() on that row. The drones use what you have and leave out the rest. Run the build again later and it fills in only the gaps.$(br2)If the server turns auto-crafting off, the station simply waits for the items."
     }
   ],
   "advancement": "appliedautomata:guide/place_station"

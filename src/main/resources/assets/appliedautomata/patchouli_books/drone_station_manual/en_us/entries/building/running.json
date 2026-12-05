@@ -11,6 +11,10 @@
     {
       "type": "patchouli:text",
       "text": "If the area unloads or the server restarts, the build pauses instead of being lost. Open the station and press $(item)Resume Build$() to carry on, or $(item)Cancel Build$() to drop it."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "While it builds, a station keeps the build area loaded, so the drones carry on when you walk away. If a server turns this off, walking away pauses the build until you come back and resume it."
     }
   ],
   "advancement": "appliedautomata:guide/place_station"
