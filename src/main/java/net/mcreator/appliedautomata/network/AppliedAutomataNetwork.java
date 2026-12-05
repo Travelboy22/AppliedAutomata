@@ -62,7 +62,7 @@ public class AppliedAutomataNetwork {
             BlueprintDataPacket::handle
         );
 
-        // Registers the Client -> Server packet for triggering the dual-drone build process
+        // Client -> Server: start a build, or resume a paused one
         registrar.playToServer(
             StartBuildPacket.TYPE,
             StartBuildPacket.CODEC,

@@ -82,6 +82,29 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 
+/**
+ * The heart of the mod: one per Drone Station, on both sides.
+ *
+ * <p><b>Server.</b> Holds the schematic (the raw .litematic bytes, plus a parsed copy made on a background thread and
+ * dropped again when the station sits idle), its placement (offset and rotation), the owner and access mode, the AE2
+ * grid node, and the build. A build moves through {@link BuildPhase}: SURVEY reads the area a slice per tick to
+ * find what to clear and place and what it will cost; CLEAR and BUILD launch drones; PHYSICS gives the placed blocks
+ * their neighbour updates at a capped rate. Drones are not entities: each launch is an {@code ActiveDelivery} that
+ * lands at a precomputed game tick, and clients get one {@link DroneLaunchPacket} and animate the flight from game
+ * time. Every block a drone places or breaks is done as a fake player with the builder's UUID, so claim mods apply.
+ *
+ * <p>Materials, power and auto-crafting go through {@link StationLogistics}; limits and permission checks through
+ * {@link DroneSecurity}; all tuning values come from {@link StationConfig}. Other mods and KubeJS scripts hear about
+ * builds through {@link DroneStationEvent} (NeoForge event bus), and can cancel starts and single blocks.
+ *
+ * <p><b>Saving.</b> A build that is running when the chunk saves comes back paused; resuming re-surveys the area, so it
+ * carries on where it stopped. Materials in flight are saved and handed back after loading. The client sync tag never
+ * contains the schematic (it could overflow a chunk packet); the file is sent separately by
+ * {@link BlueprintTransfers}.
+ *
+ * <p><b>Client.</b> Keeps the drones in flight for the renderer, the hologram ({@link Hologram}) and the time-left
+ * estimate.
+ */
 public class DroneStationBlockEntity extends BlockEntity implements IInWorldGridNodeHost {
 
 

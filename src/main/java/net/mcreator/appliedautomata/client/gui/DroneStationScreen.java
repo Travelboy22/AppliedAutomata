@@ -36,6 +36,17 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
+/**
+ * The Drone Station screen (client only). Two tabs: <i>Schematics</i> lists the .litematic files in the game's
+ * {@code schematics} folder (clicking one uploads it to the station in pieces), <i>Materials</i> shows the build's bill
+ * from {@link MaterialsPacket}, asked for again once a second, with a Skip button per material while building.
+ * Footer: the "Blocks in the way" mode, Preview, Build / Stop / Resume, and for creative or operator players the
+ * OP override button.
+ *
+ * <p>Everything here is only a request. The server checks permissions and the server config (allowClearMode,
+ * allowOpOverride, file size limits) again before it acts; the screen reads the same synced config only to hide
+ * options the server would refuse.
+ */
 public class DroneStationScreen extends Screen {
 
     private static final int PANEL_WIDTH = 280;

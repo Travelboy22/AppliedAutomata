@@ -10,6 +10,11 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
+/**
+ * Server handler for {@link StartBuildPacket}: checks the player may use the station, that the server config allows
+ * what they asked for (OP override, "Clear them"), and that they may use OP override at all, then asks the station to
+ * start or resume the build. The station fires the cancellable BuildStarted event before it actually starts.
+ */
 public class StartBuildHandler {
     public static void handle(final StartBuildPacket packet, final IPayloadContext context) {
         context.enqueueWork(() -> {

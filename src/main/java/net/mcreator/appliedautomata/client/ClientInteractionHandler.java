@@ -9,7 +9,11 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 
-// Dist.CLIENT ensures this code never runs on a dedicated server, preventing crashes
+/**
+ * Client: right-clicking a Drone Station (without sneaking) opens its screen. The server side of the same click,
+ * {@link net.mcreator.appliedautomata.network.ServerInteractionHandler}, grants the station session the screen's packets
+ * need. Sneak-clicks are left to the Architect's Wand, which links to the station instead.
+ */
 @EventBusSubscriber(modid = "appliedautomata", value = Dist.CLIENT)
 public class ClientInteractionHandler {
 
