@@ -9,6 +9,7 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.mcreator.appliedautomata.block.entity.DroneStationBlockEntity;
 import net.mcreator.appliedautomata.AppliedautomataMod;
 
+/** The mod's block entity types: just the Drone Station's. */
 public class AppliedautomataModBlockEntities {
 	public static final DeferredRegister<BlockEntityType<?>> REGISTRY = DeferredRegister.create(ForgeRegistries.BLOCK_ENTITY_TYPES, AppliedautomataMod.MODID);
 	@SuppressWarnings("DataFlowIssue")

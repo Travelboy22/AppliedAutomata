@@ -24,6 +24,18 @@ import net.minecraft.nbt.CompoundTag;
 import java.util.List;
 import org.jetbrains.annotations.Nullable;
 
+/**
+ * The Architect's Wand: lines up a station's schematic from out in the world, without opening the screen.
+ * <ul>
+ *   <li>Sneak + use on a station: link the wand to it. Reaching {@code useOn} means no claim mod refused the click,
+ *       so this also grants the station session (see {@link StationSessions}).</li>
+ *   <li>Use on a block, then on another: move the schematic by the difference (anchor to destination).</li>
+ *   <li>Use in the air: rotate the schematic 90 degrees. Sneak + use on a block: forget the anchor.</li>
+ * </ul>
+ * Everything runs on the server. The link and anchor are stored on the item; the offset is clamped to the server
+ * config range ({@code range.maxOffsetHorizontal / maxOffsetVertical}) and the wand only works within
+ * {@code range.maxWandDistance} of its station.
+ */
 public class ArchitectsWandItem extends Item {
     
     public ArchitectsWandItem(Item.Properties properties) {

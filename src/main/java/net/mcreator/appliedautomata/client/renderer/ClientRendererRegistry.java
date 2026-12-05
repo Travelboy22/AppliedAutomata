@@ -6,6 +6,7 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.client.event.EntityRenderersEvent;
 
+/** Client: registers {@link DroneStationRenderer} for the Drone Station block entity. */
 @Mod.EventBusSubscriber(modid = "appliedautomata", value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.MOD)
 public class ClientRendererRegistry {
 

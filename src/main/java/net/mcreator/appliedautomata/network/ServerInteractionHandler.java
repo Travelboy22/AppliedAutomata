@@ -10,7 +10,11 @@ import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
-// No Dist value ensures this intercepts actions on the server
+/**
+ * Server side of right-clicking a Drone Station: grants the station session (see {@link StationSessions}) that every
+ * station packet requires, but only when no claim or protection mod refused the click. Also stops the click from
+ * placing the held item against the station.
+ */
 @Mod.EventBusSubscriber(modid = "appliedautomata")
 public class ServerInteractionHandler {
 

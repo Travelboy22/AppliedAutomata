@@ -19,6 +19,12 @@ import net.minecraft.world.level.block.entity.BlockEntityTicker;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.mcreator.appliedautomata.block.entity.DroneStationBlockEntity;
 
+/**
+ * The Drone Station block. It faces the player who placed it and has an open front, so it has a shape per facing,
+ * lets light through and has no occlusion. All the work happens in {@link DroneStationBlockEntity}; the block only
+ * handles placement (only real players, who become the owner), removal (hands back what drones were carrying) and
+ * ticking its block entity.
+ */
 public class DroneStationBlock extends Block implements EntityBlock {
 	public static final DirectionProperty FACING = HorizontalDirectionalBlock.FACING;
 
