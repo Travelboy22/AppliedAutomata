@@ -14,7 +14,7 @@
     },
     {
       "type": "patchouli:text",
-      "text": "Connect the station with a normal ME cable. It uses one channel.$(br2)It draws a little power while connected, plus a little more for each drone in the air. Anything the drones remove goes back into your network."
+      "text": "Connect the station with a normal ME cable. It uses one channel.$(br2)By default it draws 1 AE/t while connected, plus 1 AE/t for each drone in the air. Anything the drones remove goes back into your network."
     }
   ],
   "priority": true

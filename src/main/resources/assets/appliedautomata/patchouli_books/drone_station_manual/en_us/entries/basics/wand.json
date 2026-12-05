@@ -14,7 +14,7 @@
     },
     {
       "type": "patchouli:text",
-      "text": "Right-click the air to rotate the build by 90 degrees. Sneak and right-click a block to clear your anchor.$(br2)The wand works from up to 128 blocks away, and a build can sit up to 64 blocks from its station."
+      "text": "Right-click the air to rotate the build by 90 degrees. Sneak and right-click a block to clear your anchor.$(br2)By default the wand works from up to 128 blocks away, and a build can sit up to 64 blocks from its station. Servers can change both."
     }
   ]
 }
