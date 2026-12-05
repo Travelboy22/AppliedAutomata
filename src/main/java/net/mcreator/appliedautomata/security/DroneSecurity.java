@@ -4,8 +4,12 @@ import appeng.api.AECapabilities;
 import appeng.api.networking.IInWorldGridNodeHost;
 import com.mojang.authlib.GameProfile;
 import net.mcreator.appliedautomata.block.entity.DroneStationBlockEntity;
+import net.mcreator.appliedautomata.config.StationConfig;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.TagKey;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 import net.minecraft.server.level.ServerLevel;
@@ -32,6 +36,8 @@ public final class DroneSecurity {
     private DroneSecurity() {}
 
     // ---------------------------------------------------------------- payload caps
+    // These are hard ceilings: the packet codecs and buffers are sized for them. The server config
+    // (schematics.maxFileSizeKB / maxSize / maxVolume) can only lower the limits, never raise them.
 
     /** Largest .litematic file (compressed bytes) a client may upload. */
     public static final int MAX_BLUEPRINT_BYTES = 2 * 1024 * 1024;
@@ -69,21 +75,23 @@ public final class DroneSecurity {
 
     // ---------------------------------------------------------------- coordinate clamps
 
-    /** How far (per axis) a blueprint may be offset from its station. */
-    public static final int MAX_OFFSET_HORIZONTAL = 64;
-    public static final int MAX_OFFSET_VERTICAL = 64;
-    /** Max distance (blocks) between a player and a station for any packet-driven action. */
-    public static final double MAX_INTERACT_DISTANCE = 64.0;
-    /** Max distance (blocks) between a wand user and the station it controls. */
-    public static final double MAX_WAND_DISTANCE = 128.0;
-    /** Minimum ticks between schematic uploads to the same station. */
-    public static final int UPLOAD_COOLDOWN_TICKS = 20;
-
+    /**
+     * Keeps a schematic within the configured distance of its station (server config {@code range.maxOffset*}).
+     * Runs on both sides: the server config is synced, so the client's copy agrees with the server's.
+     */
     public static BlockPos clampOffset(BlockPos offset) {
         return new BlockPos(
-            clamp(offset.getX(), MAX_OFFSET_HORIZONTAL),
-            clamp(offset.getY(), MAX_OFFSET_VERTICAL),
-            clamp(offset.getZ(), MAX_OFFSET_HORIZONTAL));
+            clamp(offset.getX(), StationConfig.maxOffsetHorizontal()),
+            clamp(offset.getY(), StationConfig.maxOffsetVertical()),
+            clamp(offset.getZ(), StationConfig.maxOffsetHorizontal()));
+    }
+
+    /** "512 KB", "2 MB", "1.5 MB": for size limits in messages. */
+    public static String formatSize(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) return (bytes / 1024) + " KB";
+        if (bytes % (1024 * 1024) == 0) return (bytes / (1024 * 1024)) + " MB";
+        return String.format("%.1f MB", bytes / (1024.0 * 1024.0));
     }
 
     private static int clamp(int value, int max) {
@@ -100,8 +108,8 @@ public final class DroneSecurity {
         Level level = player.level();
         if (!level.isLoaded(stationPos)) return false;
         if (player.isSpectator() || !player.getAbilities().mayBuild) return false;
-        if (player.distanceToSqr(stationPos.getX() + 0.5, stationPos.getY() + 0.5, stationPos.getZ() + 0.5)
-                > MAX_INTERACT_DISTANCE * MAX_INTERACT_DISTANCE) return false;
+        double reach = StationConfig.maxInteractDistance();
+        if (player.distanceToSqr(stationPos.getX() + 0.5, stationPos.getY() + 0.5, stationPos.getZ() + 0.5) > reach * reach) return false;
         return level.mayInteract(player, stationPos);
     }
 
@@ -187,21 +195,34 @@ public final class DroneSecurity {
      * A spot holding one is skipped (never cleared, never built over).
      */
     public static boolean isProtectedBlock(Level level, BlockPos pos, BlockState state) {
-        return !state.isAir() && (isUnbreakable(level, pos, state) || isNetworkBlock(level, pos, state));
+        return !state.isAir() && (state.is(DRONE_PROOF) || isUnbreakable(level, pos, state) || isNetworkBlock(level, pos, state));
     }
 
     // ---------------------------------------------------------------- blueprint content
 
     /**
-     * Blocks a schematic may never place: admin-only blocks (command/structure/jigsaw blocks),
-     * unbreakable blocks (bedrock, barrier, end portal...), and spawners.
+     * Block tag {@code appliedautomata:not_buildable}: blocks a schematic may never place, on top of the built-in rules
+     * below. Ships with spawners and the Drone Station itself (a station placed by drones would have no owner).
+     */
+    public static final TagKey<Block> NOT_BUILDABLE = TagKey.create(Registries.BLOCK,
+        ResourceLocation.fromNamespaceAndPath("appliedautomata", "not_buildable"));
+    /**
+     * Block tag {@code appliedautomata:drone_proof}: blocks drones never break or build over, treated like bedrock.
+     * Empty by default; pack makers add to it.
+     */
+    public static final TagKey<Block> DRONE_PROOF = TagKey.create(Registries.BLOCK,
+        ResourceLocation.fromNamespaceAndPath("appliedautomata", "drone_proof"));
+
+    /**
+     * Blocks a schematic may never place: admin-only blocks (command/structure/jigsaw blocks), unbreakable blocks
+     * (bedrock, barrier, end portal...), and everything in the {@link #NOT_BUILDABLE} tag (spawners, Drone Stations).
      */
     public static boolean isForbiddenInBlueprint(BlockState state) {
         Block block = state.getBlock();
         if (block instanceof GameMasterBlock) return true;
         if (block.defaultDestroyTime() < 0) return true;
-        // A station placed by drones would have no owner: stations are only ever placed by players.
+        // Hard-coded as well as tagged: a station placed by drones would have no owner, whatever the tag says.
         if (block instanceof net.mcreator.appliedautomata.block.DroneStationBlock) return true;
-        return block == Blocks.SPAWNER || block == Blocks.TRIAL_SPAWNER;
+        return state.is(NOT_BUILDABLE);
     }
 }

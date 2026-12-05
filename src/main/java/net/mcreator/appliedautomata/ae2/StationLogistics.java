@@ -22,6 +22,7 @@ import com.google.common.collect.ImmutableSet;
 import it.unimi.dsi.fastutil.objects.Object2LongMap;
 import it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap;
 import net.mcreator.appliedautomata.block.entity.DroneStationBlockEntity;
+import net.mcreator.appliedautomata.config.StationConfig;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -53,15 +54,8 @@ import java.util.concurrent.Future;
  */
 public class StationLogistics implements ICraftingRequester, ICraftingSimulationRequester {
 
-    /** AE/t the station draws while connected. */
-    public static final double IDLE_POWER = 1.0;
-    /** AE/t per drone in the air. */
-    public static final double POWER_PER_DRONE = 1.0;
-
-    private static final int MAX_CRAFT_JOBS = 4;            // jobs (running + being planned) at once
-    private static final int MAX_NEW_CALCULATIONS = 2;      // new jobs planned per planner pass
-    private static final long MAX_CRAFT_BATCH = 1024;       // largest single crafting request
-    private static final long CRAFT_RETRY_TICKS = 200;      // wait after a failed plan/submit before retrying
+    // Power use and crafting limits come from the server config (StationConfig: power.*, crafting.*):
+    // idle AE/t, AE/t per drone in the air, jobs at once, new plans per pass, largest request, retry delay.
 
     private final DroneStationBlockEntity station;
     @Nullable private IActionSource actionSource;
@@ -259,7 +253,7 @@ public class StationLogistics implements ICraftingRequester, ICraftingSimulation
         if (isCraftingOrPlanned(key)) return new SupplyResult(StationStatus.CRAFTING, key, shortfall);
         StationStatus problem = this.craftProblems.get(key);
         if (problem != null) return new SupplyResult(problem, key, shortfall);
-        if (grid.getCraftingService().isCraftable(key)) {
+        if (StationConfig.autoCraft() && grid.getCraftingService().isCraftable(key)) {
             this.plannerKick = true; // plan it on the next pass instead of waiting for the timer
             return new SupplyResult(StationStatus.CRAFTING, key, shortfall);
         }
@@ -303,10 +297,10 @@ public class StationLogistics implements ICraftingRequester, ICraftingSimulation
 
     /** Pays for the drones currently in the air. Returns false if the network couldn't cover it. */
     public boolean consumeDronePower(int drones) {
-        if (drones <= 0) return true;
+        if (drones <= 0 || StationConfig.powerPerDrone() <= 0) return true;
         IGrid grid = activeGrid();
         if (grid == null) return false;
-        double needed = drones * POWER_PER_DRONE;
+        double needed = drones * StationConfig.powerPerDrone();
         double got = grid.getEnergyService().extractAEPower(needed, Actionable.MODULATE, PowerMultiplier.CONFIG);
         return got >= needed - 0.0001;
     }
@@ -371,12 +365,14 @@ public class StationLogistics implements ICraftingRequester, ICraftingSimulation
         }
 
         // 2. Start crafting for what the rest of the build is short on, soonest-needed first.
-        if (this.remainingNeed.isEmpty()) return;
+        if (this.remainingNeed.isEmpty() || !StationConfig.autoCraft()) return;
+        int maxJobs = StationConfig.maxCraftJobs(), maxNew = StationConfig.maxNewCalculations();
+        long maxBatch = StationConfig.maxCraftBatch();
         var stock = grid.getStorageService().getCachedInventory();
         int started = 0;
         for (AEKey key : this.needOrder) {
-            if (this.activeCrafts.size() + this.pendingCalculations.size() >= MAX_CRAFT_JOBS) break;
-            if (started >= MAX_NEW_CALCULATIONS) break;
+            if (this.activeCrafts.size() + this.pendingCalculations.size() >= maxJobs) break;
+            if (started >= maxNew) break;
             long need = this.remainingNeed.get(key);
             if (need <= 0 || this.pendingCalculations.containsKey(key) || this.skipped.contains(key)) continue;
             long shortfall = need - stock.get(key) - outstanding(key);
@@ -384,7 +380,7 @@ public class StationLogistics implements ICraftingRequester, ICraftingSimulation
             if (now < this.retryAfter.getOrDefault(key, Long.MIN_VALUE)) continue;
             if (!crafting.isCraftable(key)) continue;
 
-            long amount = Math.min(shortfall, MAX_CRAFT_BATCH);
+            long amount = Math.min(shortfall, maxBatch);
             Future<ICraftingPlan> future = crafting.beginCraftingCalculation(level, this, key, amount, CalculationStrategy.CRAFT_LESS);
             this.pendingCalculations.put(key, new PendingCalculation(future, amount));
             started++;
@@ -393,7 +389,7 @@ public class StationLogistics implements ICraftingRequester, ICraftingSimulation
 
     private void fail(AEKey key, StationStatus why, long now) {
         this.craftProblems.put(key, why);
-        this.retryAfter.put(key, now + CRAFT_RETRY_TICKS);
+        this.retryAfter.put(key, now + StationConfig.craftRetryTicks());
     }
 
     /** For the materials list: is a job for this key running or being planned? */

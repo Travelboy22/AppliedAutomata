@@ -20,7 +20,7 @@ import java.util.concurrent.Executors;
  * The cyan preview hologram of one station (client side). Works for schematics up to 8M blocks:
  * <ul>
  *   <li>The outline is built on a background thread, never on the game thread, and swapped in when ready.</li>
- *   <li>It has a line budget ({@link #MAX_LINES}). If the per-block outline fits, that's what you get
+ *   <li>It has a line budget (client config {@code hologramMaxLines}). If the per-block outline fits, that's what you get
  *       ({@link Detail#FULL}). If not, the build is drawn as one blocky outline with only its corners and
  *       silhouette ({@link Detail#BLOCKS}). If even that is too much, it's drawn from the bottom layer up
  *       until the budget runs out ({@link Detail#LAYERS}).</li>
@@ -42,9 +42,6 @@ public final class Hologram {
     public record Wireframe(float[] edges, BlockPos min, BlockPos max, Detail detail) {
         public int segmentCount() { return this.edges.length / 6; }
     }
-
-    /** Most line segments drawn per hologram. Each one is re-sent to the GPU every frame. */
-    public static final int MAX_LINES = 250_000;
 
     private static final ExecutorService BUILDER_THREAD = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "Applied Automata hologram");
@@ -184,7 +181,8 @@ public final class Hologram {
         Blueprint blueprint = src.blueprint();
         Placement placement = src.placement();
         short[] cells = blueprint.cells();
-        int limit = MAX_LINES * 6;
+        // Most line segments drawn per hologram (each one is re-sent to the GPU every frame); 6 floats per segment.
+        int limit = net.mcreator.appliedautomata.config.ClientConfig.hologramMaxLines() * 6;
         for (int cell = 0; cell < cells.length; cell++) {
             short p = cells[cell];
             if (p < 0) continue;

@@ -69,3 +69,36 @@ repositories {
 dependencies {
     implementation "vazkii.patchouli:Patchouli:1.21.1-93-NEOFORGE"
 }
+
+// KubeJS: optional. compileOnly, so it is never bundled or required; the plugin class in
+// net.mcreator.appliedautomata.compat.kubejs is only loaded by KubeJS itself (kubejs.plugins.txt).
+repositories {
+    maven {
+        name = 'LatvianDev'
+        url = 'https://maven.latvian.dev/releases'
+        content {
+            includeGroup 'dev.latvian.mods'
+            includeGroup 'dev.latvian.apps'
+        }
+    }
+}
+dependencies {
+    compileOnly "dev.latvian.mods:kubejs-neoforge:${kubejs_version}"
+}
+
+// Testing the KubeJS integration: "gradlew runGameTestServer -PwithKubeJS" also loads KubeJS and copies the test
+// script from src/gametest/kubejs into run/kubejs. Without the flag the runs have no KubeJS at all.
+if (project.hasProperty('withKubeJS')) {
+    dependencies {
+        // The GIF library is only on JitPack and only used by KubeJS's client screenshots; the test server doesn't need it.
+        runtimeOnly("dev.latvian.mods:kubejs-neoforge:${kubejs_version}") { exclude group: 'com.github.rtyley' }
+    }
+    tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+        doFirst {
+            copy {
+                from 'src/gametest/kubejs'
+                into 'run/kubejs'
+            }
+        }
+    }
+}

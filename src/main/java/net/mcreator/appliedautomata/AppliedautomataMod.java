@@ -18,6 +18,7 @@ public class AppliedautomataMod {
 
 	public AppliedautomataMod(IEventBus modEventBus) {
 		net.mcreator.appliedautomata.config.StationConfig.register();
+		net.mcreator.appliedautomata.config.ClientConfig.register();
 		AppliedautomataModBlocks.REGISTRY.register(modEventBus);
 		AppliedautomataModBlockEntities.REGISTRY.register(modEventBus);
 		AppliedautomataModItems.REGISTRY.register(modEventBus);
