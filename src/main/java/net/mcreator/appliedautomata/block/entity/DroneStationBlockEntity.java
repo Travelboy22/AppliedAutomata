@@ -24,7 +24,9 @@ import net.mcreator.appliedautomata.build.BuildGeometry.Placement;
 import net.mcreator.appliedautomata.build.DropCapture;
 import net.mcreator.appliedautomata.build.Hologram;
 import net.mcreator.appliedautomata.build.StationChunkLoader;
+import net.mcreator.appliedautomata.config.ClientConfig;
 import net.mcreator.appliedautomata.config.StationConfig;
+import net.mcreator.appliedautomata.api.event.DroneStationEvent;
 import net.mcreator.appliedautomata.build.ObstacleMode;
 import net.mcreator.appliedautomata.init.AppliedautomataModBlockEntities;
 import net.mcreator.appliedautomata.init.AppliedautomataModBlocks;
@@ -81,20 +83,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class DroneStationBlockEntity extends BlockEntity implements IInWorldGridNodeHost {
 
 
-    // --- Drone tuning ---
-    /** Ticks between drone launches. */
-    private static final int LAUNCH_INTERVAL = 2;
-    /** Drone speed in blocks per tick. */
-    private static final double DRONE_SPEED = 0.8;
-    /** Players within this many blocks of the station receive launch packets (and see the drones). */
-    public static final double DRONE_SYNC_RADIUS = 160.0;
-    /** Safety cap on client-side drones per station. */
-    private static final int MAX_CLIENT_DRONES = 1024;
+    // Drone tuning (launch interval, drones per launch, speed, sync radius, per-tick work budgets) is in the
+    // server config, see StationConfig. The client's cap on drawn drones is in ClientConfig.
 
     /** Placement flags during the build: tell clients, but skip neighbour updates (the physics phase does those). */
     private static final int BUILD_FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
-    /** Hard cap on blocks checked per tick in the physics update phase. */
-    private static final int PHYSICS_UPDATES_PER_TICK = 500;
     /** After a reload, how long to wait for the ME network to boot before dropping in-flight cargo as items. */
     private static final int REFUND_GRACE_TICKS = 100;
     /** Status changes are synced to clients at most this often. */
@@ -201,6 +194,8 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
     private int obstructedSkips = 0;
     /** Blocks left out because their spot holds an unbreakable block or part of an ME network. */
     private int protectedSkips = 0;
+    /** Blocks left out because a BlockPlaced / BlockCleared event listener (another mod, a KubeJS script) cancelled them. */
+    private int eventSkips = 0;
     /** OP override build: no network, power or items involved. Synced so the GUI and floating text can show it. */
     private boolean creativeBuild = false;
 
@@ -234,7 +229,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
     private final StationLogistics logistics = new StationLogistics(this);
     private final IManagedGridNode mainNode = GridHelper.createManagedNode(this, StationNodeListener.INSTANCE)
         .setFlags(GridFlags.REQUIRE_CHANNEL)
-        .setIdlePowerUsage(StationLogistics.IDLE_POWER)
+        .setIdlePowerUsage(StationConfig.idlePower())
         .setInWorldNode(true)
         .setTagName(TAG_GRID_NODE)
         .addService(ICraftingRequester.class, this.logistics);
@@ -319,6 +314,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
     private void createNode() {
         if (this.nodeCreated || this.isRemoved() || this.level == null) return;
         this.nodeCreated = true;
+        this.mainNode.setIdlePowerUsage(StationConfig.idlePower()); // the config is surely loaded by now
         this.mainNode.create(this.level, this.worldPosition);
         this.refundDeadline = this.level.getGameTime() + REFUND_GRACE_TICKS;
         updateNetworkStatus();
@@ -343,6 +339,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
      */
     public void onStationBroken(BlockPos pos) {
         if (this.level instanceof ServerLevel) {
+            if (this.isBuilding || this.paused) postFinished(DroneStationEvent.Outcome.CANCELLED, "the Drone Station was broken", this.buildTotal);
             for (ActiveDelivery delivery : this.activeDeliveries) this.logistics.refund(delivery.cargo(), pos);
             this.activeDeliveries.clear();
             this.logistics.refund(this.pendingRefunds, pos);
@@ -630,7 +627,8 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
     public void addClientDrone(ClientDrone drone) {
         if (drone.cargo() == null) return;
         this.clientLastTravelTicks = drone.travelTicks();
-        if (this.clientDrones.size() >= MAX_CLIENT_DRONES) this.clientDrones.remove(0);
+        int cap = ClientConfig.maxVisibleDrones();
+        while (this.clientDrones.size() >= cap) this.clientDrones.remove(0); // drop the oldest
         this.clientDrones.add(drone);
     }
 
@@ -761,9 +759,11 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         if (now < this.uploadCooldownUntil) {
             return String.format("Too fast - try again in %.1f s.", (this.uploadCooldownUntil - now) / 20.0);
         }
-        if (data.length == 0 || data.length > DroneSecurity.MAX_BLUEPRINT_BYTES) return "Schematic file is too large.";
+        if (data.length == 0 || data.length > StationConfig.maxSchematicBytes()) {
+            return "Schematic file is too large (max " + DroneSecurity.formatSize(StationConfig.maxSchematicBytes()) + ").";
+        }
         // Every attempt counts toward the cooldown (bigger files wait longer: each accepted one goes to every player nearby).
-        this.uploadCooldownUntil = now + Math.max(DroneSecurity.UPLOAD_COOLDOWN_TICKS, data.length / DroneSecurity.UPLOAD_COOLDOWN_BYTES_PER_TICK);
+        this.uploadCooldownUntil = now + Math.max(StationConfig.uploadCooldownTicks(), data.length / DroneSecurity.UPLOAD_COOLDOWN_BYTES_PER_TICK);
         this.pendingUpload = new PendingUpload(uploader.getUUID(), sanitizeName(name), data, BlueprintParser.parseAsync(data));
         return null;
     }
@@ -931,10 +931,8 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         }
     }
 
-    /** Cells looked at per tick while surveying. */
-    private static final int SURVEY_CELLS_PER_TICK = 65_536;
-    /** World lookups per tick while surveying (air cells cost none unless clearing). */
-    private static final int SURVEY_LOOKUPS_PER_TICK = 32_768;
+    // The survey's per-tick budget (cells looked at, world lookups; air cells cost no lookup unless clearing) is in
+    // the server config: building.surveyCellsPerTick / surveyLookupsPerTick.
 
     private BuildPhase phase = BuildPhase.NONE;
     /** Synced: survey progress 0-100, for the displays. */
@@ -1009,6 +1007,17 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
             return;
         }
 
+        // Other mods and KubeJS scripts may refuse the build.
+        if (this.level instanceof ServerLevel serverLevel) {
+            var started = DroneStationEvent.post(new DroneStationEvent.BuildStarted(this, serverLevel, player, resuming, creative, mode));
+            if (started.isCanceled()) {
+                if (!started.getCancelMessage().isEmpty()) {
+                    player.sendSystemMessage(Component.literal(started.getCancelMessage()).withStyle(ChatFormatting.RED));
+                }
+                return;
+            }
+        }
+
         this.builderId = player.getUUID();
         this.builderName = player.getGameProfile().getName();
         this.obstacleMode = mode;
@@ -1016,6 +1025,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         if (!resuming) this.skippedBlocks = 0;
         this.obstructedSkips = 0;
         this.protectedSkips = 0;
+        this.eventSkips = 0;
         beginSurvey(blueprint, resuming);
         queueBuildChunks();
 
@@ -1025,7 +1035,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         this.pauseReason = "";
         setStatus(StationStatus.OK, null, 0);
         forceSync();
-        if (blueprint.volume() > SURVEY_CELLS_PER_TICK) {
+        if (blueprint.volume() > StationConfig.surveyCellsPerTick()) {
             player.sendSystemMessage(Component.literal("Checking the build area...").withStyle(ChatFormatting.GRAY));
         }
     }
@@ -1108,7 +1118,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
 
     /**
      * A slice of the survey: for each cell, is there something to clear, is the right block already there, is
-     * something in the way, and what will it cost. Reads at most {@link #SURVEY_LOOKUPS_PER_TICK} blocks per tick
+     * something in the way, and what will it cost. Reads at most {@code surveyLookupsPerTick} (config) blocks per tick
      * and never loads chunks: an unloaded part of the area pauses the build.
      */
     private void tickSurvey(ServerLevel level) {
@@ -1120,7 +1130,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         short[] cells = blueprint.cells();
         boolean clearing = this.obstacleMode == ObstacleMode.CLEAR;
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        int budget = SURVEY_CELLS_PER_TICK, lookups = SURVEY_LOOKUPS_PER_TICK;
+        int budget = StationConfig.surveyCellsPerTick(), lookups = StationConfig.surveyLookupsPerTick();
         boolean waiting = false;
 
         while (this.cursor < cells.length && budget-- > 0 && lookups > 0) {
@@ -1223,8 +1233,10 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
             }
         }
         if (this.obstacleMode == ObstacleMode.STOP && this.surveyObstructed > 0) { // blocks in the way: the build doesn't start
-            if (builder != null) builder.sendSystemMessage(Component.literal(obstructionMessage()).withStyle(ChatFormatting.RED));
+            String message = obstructionMessage();
+            if (builder != null) builder.sendSystemMessage(Component.literal(message).withStyle(ChatFormatting.RED));
             failSurvey();
+            DroneStationEvent.post(new DroneStationEvent.BuildBlocked(this, level, this.builderId, DroneStationEvent.BlockedReason.OBSTRUCTED, message));
             return;
         }
         this.obstructedSkips = this.obstacleMode == ObstacleMode.BUILD_AROUND ? this.surveyObstructed : 0;
@@ -1333,12 +1345,15 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         this.materialsCache = null;
         updateNetworkStatus();
         forceSync();
-        if (this.builderId != null && this.level instanceof ServerLevel serverLevel) {
-            ServerPlayer builder = serverLevel.getServer().getPlayerList().getPlayer(this.builderId);
-            if (builder != null) {
-                builder.sendSystemMessage(Component.literal("Build paused: " + reason
-                    + ". Open the Drone Station and press \"Resume Build\" to carry on from where it stopped.").withStyle(ChatFormatting.GOLD));
+        if (this.level instanceof ServerLevel serverLevel) {
+            if (this.builderId != null) {
+                ServerPlayer builder = serverLevel.getServer().getPlayerList().getPlayer(this.builderId);
+                if (builder != null) {
+                    builder.sendSystemMessage(Component.literal("Build paused: " + reason
+                        + ". Open the Drone Station and press \"Resume Build\" to carry on from where it stopped.").withStyle(ChatFormatting.GOLD));
+                }
             }
+            DroneStationEvent.post(new DroneStationEvent.BuildBlocked(this, serverLevel, this.builderId, DroneStationEvent.BlockedReason.PAUSED, reason));
         }
     }
 
@@ -1376,6 +1391,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
      */
     public boolean stopBuild() {
         if (!this.isBuilding && !this.paused) return false;
+        int total = this.buildTotal;
         for (ActiveDelivery delivery : this.activeDeliveries) this.logistics.refund(delivery.cargo(), this.worldPosition);
         this.activeDeliveries.clear();
         this.toClear = null;
@@ -1395,7 +1411,16 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         this.materialsCache = null;
         updateNetworkStatus();
         forceSync();
+        postFinished(DroneStationEvent.Outcome.CANCELLED, null, total);
         return true;
+    }
+
+    /** Tells listeners (other mods, KubeJS) that this station's build ended, with the current skip counters. */
+    private void postFinished(DroneStationEvent.Outcome outcome, @Nullable String message, int total) {
+        if (this.level instanceof ServerLevel serverLevel) {
+            DroneStationEvent.post(new DroneStationEvent.BuildFinished(this, serverLevel, this.builderId, outcome, message, total,
+                this.skippedBlocks, this.obstructedSkips, this.protectedSkips, this.eventSkips));
+        }
     }
 
     /**
@@ -1426,6 +1451,8 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
     private static final String SKIP_OBSTRUCTED = "#skip-obstructed";
     /** Not a refusal: the spot holds bedrock (or another unbreakable block) or an ME network block. Leave it, carry on. */
     private static final String SKIP_PROTECTED = "#skip-protected";
+    /** Not a refusal: a BlockPlaced / BlockCleared listener cancelled this drone. Leave the spot, carry on. */
+    private static final String SKIP_EVENT = "#skip-event";
     private static final String REFUSED_OUTSIDE = "it's outside the world (above or below the build limit, or past the world border)";
 
     /**
@@ -1440,6 +1467,10 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         boolean withCompanion = delivery.companionPos() != null && delivery.companionState() != null;
         if (!DroneSecurity.isInsideWorld(level, pos) || (withCompanion && !DroneSecurity.isInsideWorld(level, delivery.companionPos()))) {
             return REFUSED_OUTSIDE;
+        }
+        // Other mods and KubeJS scripts may leave this block out (checked first, so nothing gets cleared for it).
+        if (DroneStationEvent.post(new DroneStationEvent.BlockPlaced(this, level, this.builderId, pos, delivery.stateToPlace())).isCanceled()) {
+            return SKIP_EVENT;
         }
         // Something is in the way (e.g. placed while the drone was flying): clear it first (as the builder, so
         // claims still apply), leave the spot alone, or stop - depending on the obstacle mode. Never overwrite it.
@@ -1512,6 +1543,9 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         if (current.isAir()) return null; // already gone (e.g. removed together with its other half)
         if (!DroneSecurity.isInsideWorld(level, pos)) return REFUSED_OUTSIDE;
         if (DroneSecurity.isProtectedBlock(level, pos, current)) return SKIP_PROTECTED; // never break bedrock or ME blocks
+        if (DroneStationEvent.post(new DroneStationEvent.BlockCleared(this, level, this.builderId, pos.immutable(), current)).isCanceled()) {
+            return SKIP_EVENT; // another mod or a KubeJS script wants this block kept
+        }
         if (!DroneSecurity.mayBreak(level, builder, pos, current)) return "you don't have permission to break blocks there (claim or spawn protection)";
         breakIntoNetwork(level, pos, current, builder);
         return null;
@@ -1532,6 +1566,9 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         this.phase = BuildPhase.PHYSICS;
         this.physicsCursor = 0;
         setChanged();
+        if (this.level instanceof ServerLevel serverLevel) {
+            DroneStationEvent.post(new DroneStationEvent.BuildBlocked(this, serverLevel, this.builderId, DroneStationEvent.BlockedReason.HALTED, this.haltMessage));
+        }
     }
 
     /**
@@ -1541,7 +1578,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
      */
     private void breakIntoNetwork(ServerLevel level, BlockPos pos, BlockState state, @Nullable FakePlayer breaker) {
         List<ItemStack> drops = new ArrayList<>();
-        if (!this.creativeBuild && level.getGameRules().getBoolean(GameRules.RULE_DOBLOCKDROPS)) {
+        if (!this.creativeBuild && StationConfig.clearedBlocksDrop() && level.getGameRules().getBoolean(GameRules.RULE_DOBLOCKDROPS)) {
             BlockEntity blockEntity = level.getBlockEntity(pos);
             drops.addAll(Block.getDrops(state, level, pos, blockEntity, breaker, ItemStack.EMPTY));
         }
@@ -1584,9 +1621,15 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
                         builder.sendSystemMessage(Component.literal(this.protectedSkips + " block(s) were skipped because their spot holds an unbreakable "
                             + "block (like bedrock) or part of an ME network.").withStyle(ChatFormatting.YELLOW));
                     }
+                    if (this.eventSkips > 0) {
+                        builder.sendSystemMessage(Component.literal(this.eventSkips + " block(s) were skipped by the server's rules.")
+                            .withStyle(ChatFormatting.YELLOW));
+                    }
                 }
             }
         }
+        postFinished(this.haltMessage != null ? DroneStationEvent.Outcome.HALTED : DroneStationEvent.Outcome.COMPLETED,
+            this.haltMessage, this.buildTotal);
         this.haltMessage = null;
     }
 
@@ -1602,7 +1645,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         Placement placement = this.buildPlacement;
         if (placed == null || blueprint == null || placement == null) return true;
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        int budget = PHYSICS_UPDATES_PER_TICK;
+        int budget = StationConfig.physicsUpdatesPerTick();
         while (budget-- > 0) {
             int cell = placed.nextSetBit(this.physicsCursor);
             if (cell < 0) return true;
@@ -1682,6 +1725,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
                 this.worldPosition.toShortString(), hadBuild ? " and stopped its build" : "", error);
         }
         if (!hadBuild) return;
+        int total = this.buildTotal;
 
         for (ActiveDelivery delivery : this.activeDeliveries) {
             try { this.logistics.refund(delivery.cargo(), this.worldPosition); } catch (RuntimeException | LinkageError ignored) {}
@@ -1715,6 +1759,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
                     + "Blocks already placed stay where they are; run the build again to finish it.").withStyle(ChatFormatting.RED));
             }
         } catch (RuntimeException | LinkageError ignored) {}
+        try { postFinished(DroneStationEvent.Outcome.ERROR, String.valueOf(error.getMessage()), total); } catch (RuntimeException | LinkageError ignored) {}
     }
 
     /** Forgets everything the last build worked from (it can be a lot of memory for big schematics). */
@@ -1729,12 +1774,11 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
 
     // ---------------------------------------------------------------- chunk loading (server)
 
-    /** Chunks per tick that aren't loaded yet and get loaded on the spot when ticketed (loading one can take a while). */
-    private static final int CHUNK_LOADS_PER_TICK = 4;
+    // Chunks per tick that aren't loaded yet and get loaded on the spot when ticketed (loading one can take a while),
+    // and how long to wait for a ticketed chunk that still reads as unloaded before pausing: server config,
+    // chunk_loading.chunkLoadsPerTick / chunkWaitTicks.
     /** Chunks per tick that are ticketed in total (already-loaded ones are cheap). */
     private static final int CHUNK_TICKETS_PER_TICK = 64;
-    /** How long to wait for a ticketed chunk that still reads as unloaded before giving up and pausing. */
-    private static final int CHUNK_WAIT_TICKS = 200;
 
     /** Chunks this station holds tickets for (packed x/z, see {@link #chunkKey}). */
     private final LongOpenHashSet forcedChunks = new LongOpenHashSet();
@@ -1781,7 +1825,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
     private boolean tickChunkQueue(ServerLevel level) {
         if (this.chunkQueueIndex >= this.chunkQueue.size()) return true;
         int loads = 0, tickets = 0;
-        while (this.chunkQueueIndex < this.chunkQueue.size() && loads < CHUNK_LOADS_PER_TICK && tickets < CHUNK_TICKETS_PER_TICK) {
+        while (this.chunkQueueIndex < this.chunkQueue.size() && loads < StationConfig.chunkLoadsPerTick() && tickets < CHUNK_TICKETS_PER_TICK) {
             long key = this.chunkQueue.getLong(this.chunkQueueIndex++);
             int cx = (int) (key >> 32), cz = (int) key;
             if (!this.forcedChunks.contains(key)) {
@@ -1811,12 +1855,12 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
 
     /**
      * Part of the build area reads as unloaded. If this station is keeping that chunk loaded, it's on its way: wait
-     * (up to {@link #CHUNK_WAIT_TICKS}) instead of pausing. @return true to wait and try again next tick
+     * (up to the configured {@code chunkWaitTicks}) instead of pausing. @return true to wait and try again next tick
      */
     private boolean waitForChunk(BlockPos pos, long now) {
         if (!this.forcedChunks.contains(chunkKey(pos.getX() >> 4, pos.getZ() >> 4))) return false;
         if (this.chunkWaitStart == NEVER) this.chunkWaitStart = now;
-        return now - this.chunkWaitStart < CHUNK_WAIT_TICKS;
+        return now - this.chunkWaitStart < StationConfig.chunkWaitTicks();
     }
 
     /** Hands back cargo that was in the air when the world was saved, once the network is up (or after a grace period). */
@@ -1879,6 +1923,11 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
                 if (delivery.stateToPlace() != null) this.protectedSkips++;
                 continue;
             }
+            if (SKIP_EVENT.equals(refusal)) { // a listener cancelled this block: leave it, carry on
+                this.logistics.refund(delivery.cargo(), this.worldPosition);
+                this.eventSkips++;
+                continue;
+            }
             if (refusal != null) {
                 this.logistics.refund(delivery.cargo(), this.worldPosition);
                 haltBuild(target, refusal);
@@ -1904,8 +1953,8 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
             return;
         }
 
-        // 4. Launch the next drone, if the network can supply it.
-        if (++this.buildTimer < LAUNCH_INTERVAL) return;
+        // 4. Every launchInterval ticks, launch up to dronesPerLaunch drones, if the network can supply them.
+        if (++this.buildTimer < StationConfig.launchInterval()) return;
         this.buildTimer = 0;
 
         if (!this.creativeBuild) {
@@ -1913,16 +1962,23 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
             if (network != StationStatus.OK) { setStatus(network, null, 0); return; }
             if (!powered) { setStatus(StationStatus.LOW_POWER, null, 0); return; }
         }
-        if (this.phase == BuildPhase.CLEAR) launchClear(level, now);
-        else if (this.phase == BuildPhase.BUILD) launchBuild(level, now);
+        int perLaunch = StationConfig.dronesPerLaunch(), maxInFlight = StationConfig.maxDronesInFlight();
+        for (int i = 0; i < perLaunch && this.isBuilding; i++) {
+            if (maxInFlight > 0 && this.activeDeliveries.size() >= maxInFlight) break;
+            BuildPhase before = this.phase;
+            boolean launched = before == BuildPhase.CLEAR ? launchClear(level, now)
+                : before == BuildPhase.BUILD && launchBuild(level, now);
+            // Stop at the first drone that didn't go (waiting for items, paused, halted) or when the phase moved on.
+            if (!launched || this.phase != before) break;
+        }
     }
 
-    /** Sends a destruction drone to the next (highest) spot that still needs clearing. */
-    private void launchClear(ServerLevel level, long now) {
+    /** Sends a destruction drone to the next (highest) spot that still needs clearing. @return true if one went */
+    private boolean launchClear(ServerLevel level, long now) {
         Blueprint blueprint = this.buildBlueprint;
         Placement placement = this.buildPlacement;
         BitSet clear = this.toClear;
-        if (blueprint == null || placement == null || clear == null) return;
+        if (blueprint == null || placement == null || clear == null) return false;
         int skipped = 0;
         while (skipped < MAX_SKIPS_PER_LAUNCH) {
             int cell = clear.previousSetBit(this.cursor);
@@ -1933,7 +1989,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
             if (!level.isLoaded(target)) {
                 if (waitForChunk(target, now)) { this.cursor = cell; break; } // being kept loaded: try again next launch
                 pauseBuild(notLoadedReason(target));
-                return;
+                return false;
             }
             this.chunkWaitStart = NEVER;
             BlockState existing = level.getBlockState(target);
@@ -1945,27 +2001,30 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
                 continue;
             }
             launchDrone(level, now, cell, target, null, -1, null, null, List.of(), true, existing);
-            return;
+            return true;
         }
         if (skipped > 0) { this.statusDirty = true; setChanged(); }
+        return false;
     }
 
     /**
      * Sends a construction drone to the next spot (bottom-up). Spots that turn out to be done already, or whose
      * material was skipped and isn't available, are passed over; a spot outside the world stops the build;
      * an unloaded one pauses it; anything else missing makes the station wait.
+     *
+     * @return true if a drone went
      */
-    private void launchBuild(ServerLevel level, long now) {
+    private boolean launchBuild(ServerLevel level, long now) {
         Blueprint blueprint = this.buildBlueprint;
         Placement placement = this.buildPlacement;
         BitSet place = this.toPlace;
-        if (blueprint == null || placement == null || place == null) return;
+        if (blueprint == null || placement == null || place == null) return false;
         short[] cells = blueprint.cells();
         int passed = 0;
         try {
             while (passed < MAX_SKIPS_PER_LAUNCH) {
                 int cell = place.nextSetBit(this.cursor);
-                if (cell < 0) return;
+                if (cell < 0) return false;
                 short p = cells[cell];
                 BlockState wanted = this.buildPalette[p];
                 int partner = BuildGeometry.matchingPartner(blueprint, cell, blueprint.palette()[p]);
@@ -1976,12 +2035,12 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
                 // Checked per drone: a spot outside the world can never be built, so the build stops there.
                 if (!isInsideWorld(level, target) || (partnerTarget != null && !isInsideWorld(level, partnerTarget))) {
                     haltBuild(target, REFUSED_OUTSIDE);
-                    return;
+                    return false;
                 }
                 if (!level.isLoaded(target) || (partnerTarget != null && !level.isLoaded(partnerTarget))) {
-                    if (waitForChunk(target, now)) return; // being kept loaded: try again next launch
+                    if (waitForChunk(target, now)) return false; // being kept loaded: try again next launch
                     pauseBuild(notLoadedReason(target));
-                    return;
+                    return false;
                 }
                 this.chunkWaitStart = NEVER;
 
@@ -2014,15 +2073,16 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
                             continue;
                         }
                         setStatus(supply.status(), supply.key(), supply.amount()); // wait here until the network has it
-                        return;
+                        return false;
                     }
                     cargo = cost;
                 }
                 this.cursor = cell + 1;
                 this.logistics.onLaunched(cost);
                 launchDrone(level, now, cell, target, wanted, partnerTarget != null ? partner : -1, partnerTarget, partnerWanted, cargo, false, wanted);
-                return;
+                return true;
             }
+            return false; // passed over MAX_SKIPS_PER_LAUNCH spots: carry on next launch
         } finally {
             if (passed > 0) {
                 this.materialsCache = null;
@@ -2039,7 +2099,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         double dx = target.getX() - this.worldPosition.getX();
         double dy = target.getY() - this.worldPosition.getY();
         double dz = target.getZ() - this.worldPosition.getZ();
-        int travelTicks = Math.max(1, (int) Math.ceil(Math.sqrt(dx * dx + dy * dy + dz * dz) / DRONE_SPEED));
+        int travelTicks = Math.max(1, (int) Math.ceil(Math.sqrt(dx * dx + dy * dy + dz * dz) / StationConfig.droneSpeed()));
 
         this.activeDeliveries.add(new ActiveDelivery(cell, target, stateToPlace, companionCell, companionPos, companionState, cargo, now + travelTicks));
         this.buildLaunched++;
@@ -2068,7 +2128,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
 
         AppliedAutomataNetwork.sendToPlayersNear(level,
             this.worldPosition.getX() + 0.5, this.worldPosition.getY() + 0.5, this.worldPosition.getZ() + 0.5,
-            DRONE_SYNC_RADIUS,
+            StationConfig.droneSyncRadius(),
             new DroneLaunchPacket(this.worldPosition, target, Block.getId(visualCargo), now, travelTicks, destruction,
                 this.buildLaunched, this.buildTotal, nextStateId, nextIsDestruction));
     }

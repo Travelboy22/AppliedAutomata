@@ -1,5 +1,6 @@
 package net.mcreator.appliedautomata;
 
+import net.mcreator.appliedautomata.config.StationConfig;
 import net.mcreator.appliedautomata.security.DroneSecurity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -150,7 +151,7 @@ public class BlueprintParser {
     private static Blueprint parseFromRoot(CompoundTag root) throws IOException {
         CompoundTag regionsTag = root.getCompound("Regions");
         if (regionsTag.getAllKeys().size() > MAX_REGIONS) throw new IOException("Schematic has too many regions (max " + MAX_REGIONS + ")");
-        int maxDim = DroneSecurity.MAX_BLUEPRINT_DIMENSION;
+        int maxDim = StationConfig.maxSchematicSize(); // config value, never above DroneSecurity.MAX_BLUEPRINT_DIMENSION
 
         List<Region> regions = new ArrayList<>();
         long minX = Long.MAX_VALUE, minY = Long.MAX_VALUE, minZ = Long.MAX_VALUE;
@@ -181,8 +182,9 @@ public class BlueprintParser {
         if (ex > maxDim || ey > maxDim || ez > maxDim) {
             throw new IOException("Schematic too large: " + ex + "x" + ey + "x" + ez + " (max " + maxDim + " per side)");
         }
-        if (ex * ey * ez > DroneSecurity.MAX_BLUEPRINT_VOLUME) {
-            throw new IOException("Schematic volume too large: " + (ex * ey * ez) + " blocks");
+        long maxVolume = StationConfig.maxSchematicVolume();
+        if (ex * ey * ez > maxVolume) {
+            throw new IOException("Schematic volume too large: " + (ex * ey * ez) + " blocks (max " + maxVolume + ")");
         }
         int sizeX = (int) ex, sizeY = (int) ey, sizeZ = (int) ez;
         BlockPos dimensions = new BlockPos(sizeX, sizeY, sizeZ);

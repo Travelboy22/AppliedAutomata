@@ -82,3 +82,46 @@ repositories {
 dependencies {
     modImplementation "vazkii.patchouli:Patchouli:1.20.1-85-FORGE"
 }
+
+// KubeJS: optional. compileOnly, so it is never bundled or required; the plugin class in
+// net.mcreator.appliedautomata.compat.kubejs is only loaded by KubeJS itself (kubejs.plugins.txt).
+repositories {
+    maven {
+        name = 'LatvianDev'
+        url = 'https://maven.latvian.dev/releases'
+        content {
+            includeGroup 'dev.latvian.mods'
+            includeGroup 'dev.latvian.apps'
+        }
+    }
+    // Architectury API: KubeJS 2001 is built on it.
+    maven {
+        name = 'Architectury'
+        url = 'https://maven.architectury.dev/'
+        content { includeGroup 'dev.architectury' }
+    }
+}
+dependencies {
+    // modCompileOnly remaps the SRG-named jar like the other mods; never on the runtime classpath (see below).
+    modCompileOnly "dev.latvian.mods:kubejs-forge:${kubejs_version}"
+    modCompileOnly "dev.latvian.mods:rhino-forge:2001.2.2-build.17"
+    modCompileOnly "dev.architectury:architectury-forge:9.1.12"
+}
+
+// Testing the KubeJS integration: "gradlew runGameTestServer -PwithKubeJS" also loads KubeJS and copies the test
+// script from src/gametest/kubejs into run/kubejs. Without the flag the runs have no KubeJS at all.
+if (project.hasProperty('withKubeJS')) {
+    dependencies {
+        modRuntimeOnly "dev.latvian.mods:kubejs-forge:${kubejs_version}"
+        modRuntimeOnly "dev.latvian.mods:rhino-forge:2001.2.2-build.17"
+        modRuntimeOnly "dev.architectury:architectury-forge:9.1.12"
+    }
+    tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+        doFirst {
+            copy {
+                from 'src/gametest/kubejs'
+                into 'run/kubejs'
+            }
+        }
+    }
+}

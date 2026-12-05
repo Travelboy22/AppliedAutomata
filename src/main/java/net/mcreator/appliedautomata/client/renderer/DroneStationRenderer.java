@@ -10,6 +10,8 @@ import net.mcreator.appliedautomata.block.DroneStationBlock;
 import net.mcreator.appliedautomata.block.entity.DroneStationBlockEntity;
 import net.mcreator.appliedautomata.block.entity.DroneStationBlockEntity.ClientDrone;
 import net.mcreator.appliedautomata.build.Hologram;
+import net.mcreator.appliedautomata.config.ClientConfig;
+import net.mcreator.appliedautomata.config.StationConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.core.Direction;
@@ -67,7 +69,6 @@ public class DroneStationRenderer implements BlockEntityRenderer<DroneStationBlo
     private static final float BOUNDS_INFLATE = 0.02f;       // keep the box off the outline edges
 
     // --- Floating status text ---
-    private static final double STATUS_RANGE = 32.0;          // only drawn within this many blocks
     private static final double STATUS_CENTER_Y = 1.6;        // height of the text block's centre above the station base
     private static final double STATUS_FORWARD = 0.55;        // distance out in front of the station's centre
     private static final float STATUS_TEXT_SCALE = 0.016f;
@@ -137,6 +138,7 @@ public class DroneStationRenderer implements BlockEntityRenderer<DroneStationBlo
         Level level = station.getLevel();
         List<ClientDrone> drones = station.getClientDrones();
         if (level == null || drones.isEmpty()) return;
+        boolean showDrones = ClientConfig.showDrones();
 
         long gameTime = level.getGameTime();
         double now = gameTime + partialTicks;
@@ -147,6 +149,7 @@ public class DroneStationRenderer implements BlockEntityRenderer<DroneStationBlo
         while (it.hasNext()) {
             ClientDrone drone = it.next();
             if (gameTime > drone.endTick()) { it.remove(); continue; }
+            if (!showDrones) continue; // still pruned above, just not drawn
 
             double t = Math.max(0.0, (now - drone.startTick()) / drone.travelTicks());
             boolean outbound = t < 1.0;
@@ -186,8 +189,10 @@ public class DroneStationRenderer implements BlockEntityRenderer<DroneStationBlo
     // ------------------------------------------------------------------ status text
 
     private void extractStatus(DroneStationBlockEntity station, State state, Vec3 cameraPosition) {
+        if (!ClientConfig.showStatusText()) return;
         BlockPos pos = station.getBlockPos();
-        if (cameraPosition.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) > STATUS_RANGE * STATUS_RANGE) return;
+        double range = ClientConfig.statusTextRange(); // only drawn within this many blocks
+        if (cameraPosition.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) > range * range) return;
         BlockState blockState = station.getBlockState();
         if (!blockState.hasProperty(DroneStationBlock.FACING)) return;
         state.facing = blockState.getValue(DroneStationBlock.FACING);
@@ -442,7 +447,7 @@ public class DroneStationRenderer implements BlockEntityRenderer<DroneStationBlo
 
     @Override
     public int getViewDistance() {
-        return (int) DroneStationBlockEntity.DRONE_SYNC_RADIUS;
+        return StationConfig.droneSyncRadius();
     }
 
     /** The station block plus the floating status text above/in front of it. */

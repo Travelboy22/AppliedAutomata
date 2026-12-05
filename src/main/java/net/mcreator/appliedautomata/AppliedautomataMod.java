@@ -22,6 +22,7 @@ public class AppliedautomataMod {
 		net.mcreator.appliedautomata.config.StationConfig.register();
 		net.mcreator.appliedautomata.network.AppliedAutomataNetwork.register();
 		net.mcreator.appliedautomata.build.StationChunkLoader.register();
+		net.mcreator.appliedautomata.config.ClientConfig.register();
 		AppliedautomataModBlocks.REGISTRY.register(modEventBus);
 		AppliedautomataModBlockEntities.REGISTRY.register(modEventBus);
 		AppliedautomataModItems.REGISTRY.register(modEventBus);

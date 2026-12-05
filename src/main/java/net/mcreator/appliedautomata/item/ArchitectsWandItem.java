@@ -1,7 +1,7 @@
 package net.mcreator.appliedautomata.item;
 
 import net.mcreator.appliedautomata.block.entity.DroneStationBlockEntity;
-import net.mcreator.appliedautomata.security.DroneSecurity;
+import net.mcreator.appliedautomata.config.StationConfig;
 import net.mcreator.appliedautomata.security.StationAccess;
 import net.mcreator.appliedautomata.security.StationSessions;
 import net.minecraft.ChatFormatting;
@@ -138,8 +138,8 @@ public class ArchitectsWandItem extends Item {
                             player.sendSystemMessage(Component.literal("Blueprint shifted by [" + dx + ", " + dy + ", " + dz + "]"));
                             player.sendSystemMessage(Component.literal("New Offset: " + station.getPreviewOffset().toShortString()));
                             if (!station.getPreviewOffset().equals(requested)) {
-                                player.sendSystemMessage(Component.literal("Limited to " + DroneSecurity.MAX_OFFSET_HORIZONTAL
-                                    + " blocks from the station.").withStyle(ChatFormatting.YELLOW));
+                                player.sendSystemMessage(Component.literal("Limited to " + StationConfig.maxOffsetHorizontal() + " blocks sideways and "
+                                    + StationConfig.maxOffsetVertical() + " up or down from the station.").withStyle(ChatFormatting.YELLOW));
                             }
                         } else {
                             tag.putInt("AnchorX", clickedPos.getX());
@@ -159,7 +159,7 @@ public class ArchitectsWandItem extends Item {
 
     /** Server-side checks before the wand may change a station: range, permission there, and not mid-build. */
     private static boolean canControl(Level level, Player player, BlockPos stationPos, DroneStationBlockEntity station) {
-        double max = DroneSecurity.MAX_WAND_DISTANCE;
+        double max = StationConfig.maxWandDistance();
         if (player.distanceToSqr(stationPos.getX() + 0.5, stationPos.getY() + 0.5, stationPos.getZ() + 0.5) > max * max) {
             player.sendSystemMessage(Component.literal("Too far from the linked station.").withStyle(ChatFormatting.RED));
             return false;

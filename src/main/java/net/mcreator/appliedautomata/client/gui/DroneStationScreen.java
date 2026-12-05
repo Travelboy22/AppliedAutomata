@@ -6,6 +6,7 @@ import net.mcreator.appliedautomata.ae2.StationStatus;
 import net.mcreator.appliedautomata.block.entity.DroneStationBlockEntity;
 import net.mcreator.appliedautomata.client.StationStatusText;
 import net.mcreator.appliedautomata.client.BlueprintUploader;
+import net.mcreator.appliedautomata.config.StationConfig;
 import net.mcreator.appliedautomata.network.MaterialsPacket;
 import net.mcreator.appliedautomata.network.SetPreviewPacket;
 import net.mcreator.appliedautomata.network.SkipMaterialPacket;
@@ -93,13 +94,14 @@ public class DroneStationScreen extends Screen {
      */
     private boolean clientMayOverride() {
         LocalPlayer player = this.minecraft == null ? null : this.minecraft.player;
-        return player != null && (player.isCreative() || player.hasPermissions(2));
+        return StationConfig.allowOpOverride() && player != null && (player.isCreative() || player.hasPermissions(2));
     }
 
     @Override
     protected void init() {
         super.init();
         this.showOverride = clientMayOverride();
+        if (!isAllowed(obstacleChoice)) obstacleChoice = ObstacleMode.BUILD_AROUND; // the server turned "Clear them" off
         int left = left();
         DroneStationBlockEntity station = getStation();
 
@@ -147,7 +149,7 @@ public class DroneStationScreen extends Screen {
         // Footer.
         int y = LIST_TOP + listHeight() + 18; // room for the status line
         this.obstacleButton = this.addRenderableWidget(Button.builder(obstacleLabel(obstacleChoice), b -> {
-                obstacleChoice = obstacleChoice.next();
+                obstacleChoice = nextAllowed(obstacleChoice);
                 b.setMessage(obstacleLabel(obstacleChoice));
                 b.setTooltip(obstacleTooltip(obstacleChoice));
             })
@@ -214,8 +216,9 @@ public class DroneStationScreen extends Screen {
         }
         // Re-clicking the loaded schematic shouldn't reset the wand's positioning.
         if (file.getName().equals(station.getBlueprintName()) && station.hasBlueprint()) return;
-        if (file.length() > DroneSecurity.MAX_BLUEPRINT_BYTES) {
-            sendLocalMessage(file.getName() + " is over " + formatSize(DroneSecurity.MAX_BLUEPRINT_BYTES) + " and can't be loaded.");
+        int maxBytes = StationConfig.maxSchematicBytes(); // the server's limit (server config is synced)
+        if (file.length() > maxBytes) {
+            sendLocalMessage(file.getName() + " is over " + DroneSecurity.formatSize(maxBytes) + " and can't be loaded.");
             return;
         }
 
@@ -227,6 +230,17 @@ public class DroneStationScreen extends Screen {
             sendLocalMessage("Couldn't read " + file.getName() + ": " + e.getMessage());
         }
         updateButtons();
+    }
+
+    /** "Clear them" can be switched off in the server config; the button then skips it. */
+    private static boolean isAllowed(ObstacleMode mode) {
+        return mode != ObstacleMode.CLEAR || StationConfig.allowClearMode();
+    }
+
+    private static ObstacleMode nextAllowed(ObstacleMode mode) {
+        ObstacleMode next = mode.next();
+        while (!isAllowed(next)) next = next.next();
+        return next;
     }
 
     private static Component obstacleLabel(ObstacleMode mode) {
@@ -408,12 +422,6 @@ public class DroneStationScreen extends Screen {
         return name.toLowerCase().endsWith(".litematic") ? name.substring(0, name.length() - ".litematic".length()) : name;
     }
 
-    private static String formatSize(long bytes) {
-        if (bytes < 1024) return bytes + " B";
-        if (bytes < 1024 * 1024) return (bytes / 1024) + " KB";
-        if (bytes % (1024 * 1024) == 0) return (bytes / (1024 * 1024)) + " MB";
-        return String.format("%.1f MB", bytes / (1024.0 * 1024.0));
-    }
 
     private static String trimToWidth(Font font, String text, int maxWidth) {
         if (font.width(text) <= maxWidth) return text;
@@ -514,10 +522,11 @@ public class DroneStationScreen extends Screen {
             this.file = file;
             this.displayName = stripExtension(file.getName());
             long bytes = file.length();
-            this.tooLarge = bytes > DroneSecurity.MAX_BLUEPRINT_BYTES;
+            int maxBytes = StationConfig.maxSchematicBytes();
+            this.tooLarge = bytes > maxBytes;
             this.size = this.tooLarge
-                ? formatSize(bytes) + " - over " + formatSize(DroneSecurity.MAX_BLUEPRINT_BYTES) + ", can't load"
-                : formatSize(bytes);
+                ? DroneSecurity.formatSize(bytes) + " - over " + DroneSecurity.formatSize(maxBytes) + ", can't load"
+                : DroneSecurity.formatSize(bytes);
         }
 
         @Override

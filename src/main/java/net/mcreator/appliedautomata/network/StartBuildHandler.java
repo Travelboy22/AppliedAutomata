@@ -1,6 +1,8 @@
 package net.mcreator.appliedautomata.network;
 
 import net.mcreator.appliedautomata.block.entity.DroneStationBlockEntity;
+import net.mcreator.appliedautomata.build.ObstacleMode;
+import net.mcreator.appliedautomata.config.StationConfig;
 import net.mcreator.appliedautomata.security.DroneSecurity;
 import net.mcreator.appliedautomata.security.StationAccess;
 import net.minecraft.ChatFormatting;
@@ -25,6 +27,11 @@ public class StartBuildHandler {
             player.sendSystemMessage(Component.literal("This station is already building.").withStyle(ChatFormatting.RED));
         } else if (!station.hasBlueprint()) {
             player.sendSystemMessage(Component.literal("No schematic loaded!").withStyle(ChatFormatting.RED));
+        } else if (override && !StationConfig.allowOpOverride()) {
+            player.sendSystemMessage(Component.literal("OP override is turned off on this server.").withStyle(ChatFormatting.RED));
+        } else if (!resuming && packet.obstacles() == ObstacleMode.CLEAR && !StationConfig.allowClearMode()) {
+            player.sendSystemMessage(Component.literal("\"Clear them\" is turned off on this server. Pick another \"Blocks in the way\" setting.")
+                .withStyle(ChatFormatting.RED));
         } else if (override && !StationAccess.mayOverride(player)) {
             player.sendSystemMessage(Component.literal(resuming
                     ? "This is an OP override build: only operators and players in creative mode can resume it."

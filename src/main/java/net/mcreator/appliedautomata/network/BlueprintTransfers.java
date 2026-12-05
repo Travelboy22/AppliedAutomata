@@ -1,6 +1,7 @@
 package net.mcreator.appliedautomata.network;
 
 import net.mcreator.appliedautomata.block.entity.DroneStationBlockEntity;
+import net.mcreator.appliedautomata.config.StationConfig;
 import net.mcreator.appliedautomata.security.DroneSecurity;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -88,9 +89,10 @@ public final class BlueprintTransfers {
             UPLOADS.remove(id); // a new upload replaces any unfinished one
             int total = packet.totalBytes();
             int expectedChunks = (total + DroneSecurity.UPLOAD_CHUNK_BYTES - 1) / DroneSecurity.UPLOAD_CHUNK_BYTES;
-            if (total <= 0 || total > DroneSecurity.MAX_BLUEPRINT_BYTES || packet.chunkCount() != expectedChunks) {
+            int max = StationConfig.maxSchematicBytes();
+            if (total <= 0 || total > max || packet.chunkCount() != expectedChunks) {
                 player.sendSystemMessage(Component.literal("Schematic file is too large (max "
-                    + (DroneSecurity.MAX_BLUEPRINT_BYTES / (1024 * 1024)) + " MB).").withStyle(ChatFormatting.RED));
+                    + DroneSecurity.formatSize(max) + ").").withStyle(ChatFormatting.RED));
                 return;
             }
             // Check permission before accepting a single byte.
