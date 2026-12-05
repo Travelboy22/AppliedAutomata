@@ -82,8 +82,13 @@ public record StationActionPacket(BlockPos stationPos, Action action) implements
                             .withStyle(ChatFormatting.YELLOW));
                     }
                 }
-                case REQUEST_MATERIALS -> PacketDistributor.sendToPlayer(player,
-                    new MaterialsPacket(packet.stationPos(), station.getMaterialsSnapshot()));
+                case REQUEST_MATERIALS -> {
+                    // While the schematic is still being read (right after a world loads) there is no list yet:
+                    // don't answer, so the screen keeps showing "Loading..." and asks again shortly.
+                    station.getBlueprint(); // starts or collects the background read
+                    if (station.isBuilding || !station.isBlueprintLoading())
+                        PacketDistributor.sendToPlayer(player, new MaterialsPacket(packet.stationPos(), station.getMaterialsSnapshot()));
+                }
                 default -> {}
             }
         });
