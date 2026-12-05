@@ -39,9 +39,7 @@ public final class Hologram {
      * Outline as line segments relative to the station: {@code edges} holds x1,y1,z1,x2,y2,z2 per segment.
      * {@code min}/{@code max} are the block bounds of the whole schematic (relative).
      */
-    public record Wireframe(float[] edges, BlockPos min, BlockPos max, Detail detail) {
-        public int segmentCount() { return this.edges.length / 6; }
-    }
+    public record Wireframe(float[] edges, BlockPos min, BlockPos max, Detail detail) {}
 
     private static final ExecutorService BUILDER_THREAD = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "Applied Automata hologram");
