@@ -1,0 +1,41 @@
+name: Publish to CurseForge
+
+# Run by hand from the Actions tab ("Run workflow"). Builds the Forge 1.20.1 jar
+# and uploads it to the Applied Automata CurseForge project.
+# Needs the repository secret CURSEFORGE_TOKEN (a CurseForge author API token).
+
+on:
+  workflow_dispatch:
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build
+        run: |
+          chmod +x gradlew
+          ./gradlew build --no-daemon
+      - name: Upload to CurseForge
+        uses: Kir-Antipov/mc-publish@v3.3
+        with:
+          curseforge-id: 1725336
+          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
+          files: build/libs/appliedautomata-1.1.0+1.20.1.jar
+          name: appliedautomata-1.1.0-forge-1.20.1.jar
+          version: 1.1.0+1.20.1
+          version-type: release
+          changelog-file: CHANGELOG.md
+          loaders: forge
+          game-versions: 1.20.1
+          java: 17
+          dependencies: |
+            applied-energistics-2(required)
+            patchouli(required)
