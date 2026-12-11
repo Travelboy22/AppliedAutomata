@@ -57,7 +57,7 @@ Everything below can be changed without touching the code.
 
 ### Server config
 
-`<world>/serverconfig/appliedautomata-server.toml` (put a copy in `defaultconfigs/` to use it for new worlds). It is synced to clients, so the screen and hologram always agree with the server. Most values apply as soon as the file is saved.
+`config/appliedautomata-server.toml` in the game or server folder (NeoForge 1.21.1 keeps server configs there; a copy in `<world>/serverconfig/` overrides it for that one world). It is synced to clients, so the screen and hologram always agree with the server. Most values apply as soon as the file is saved.
 
 | Section | Option | Default | Range | What it does |
 |---|---|---|---|---|

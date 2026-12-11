@@ -7,8 +7,8 @@ import net.neoforged.fml.config.ModConfig;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
 /**
- * Every gameplay setting a pack maker can tune, in {@code <world>/serverconfig/appliedautomata-server.toml}
- * (created the first time the world loads; a copy in the {@code defaultconfigs} folder is used for new worlds).
+ * Every gameplay setting a pack maker can tune, in {@code config/appliedautomata-server.toml}
+ * (a copy in {@code <world>/serverconfig/} overrides it for one world).
  *
  * <p>It is a SERVER config, so NeoForge sends it to every client that joins: values the client also needs
  * (schematic size limits for the hologram, offset range for the wand, drone speed) always match the server.
